@@ -12,9 +12,10 @@ import { uploadListeningAudio, uploadSpeechAudio } from "@/lib/storage";
 
 const proSchema = z.object({
   type: z.enum(["pronunciation", "speaking", "listening", "errors"]),
-  textInput: z.string().optional(),
-  audioBase64: z.string().optional(),
-  audioMimeType: z.string().optional(),
+  textInput: z.string().max(5000, "Текст слишком длинный").optional(),
+  // ~10 МБ base64 (около 7 МБ аудио)
+  audioBase64: z.string().max(10_000_000, "Аудио слишком большое").optional(),
+  audioMimeType: z.string().max(100).optional(),
   voiceName: z.enum(["Aoede", "Kore", "Puck", "Charon"]).optional(),
 });
 
@@ -39,7 +40,10 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = proSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: "Некорректные данные" }, { status: 400 });
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Некорректные данные" },
+        { status: 400 }
+      );
     }
 
     const result = await generateProAnalysis({

@@ -6,8 +6,8 @@ import { getUserUsageStatus, incrementUserUsage } from "@/lib/usage";
 
 const chatSchema = z.object({
   mode: z.enum(["chat", "grammar", "quiz", "listening"]),
-  prompt: z.string().min(1, "Введите сообщение"),
-  lessonTitle: z.string().optional(),
+  prompt: z.string().min(1, "Введите сообщение").max(2000, "Сообщение слишком длинное"),
+  lessonTitle: z.string().max(200, "Название урока слишком длинное").optional(),
   tzOffset: z.number().optional(),
 });
 
