@@ -9,8 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Production build: `npm run build` (runs `prisma generate` then `next build`)
 - Lint: `npm run lint` (ESLint flat config in `eslint.config.mjs`, Next core-web-vitals + TypeScript)
 - Database schema sync: `npx prisma db push` (datasource is Postgres on Neon, not SQLite; `prisma/dev.db` is a stale leftover)
-- Tests: there is no `test` script. Run the unit tests with Node's runner: `node --test src/lib/usage.test.ts`
-  - `src/lib/audio.test.ts` currently fails with `ERR_MODULE_NOT_FOUND` because it imports `./audio` without an extension. Add `.ts` to the import or fix the runner before relying on it.
+- Tests: `npm test` runs `node --test src/lib/*.test.ts` (Node's built-in runner, TypeScript imports need the explicit `.ts` extension).
 
 Environment variables are read from `.env.local` (Next.js) and `.env`. Required names are listed in `.env.example`: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, the `STRIPE_*` keys, and `NEXT_PUBLIC_APP_URL`. `AWS_*` and `AWS_ENDPOINT_URL_S3` enable speech-recording storage; without them uploads are skipped. `GEMINI_API_KEY` missing means the tutor returns demo replies (`isDemo: true`).
 

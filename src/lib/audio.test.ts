@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pcmToWavBuffer } from "./audio";
+import { pcmToWavBuffer } from "./audio.ts";
 
 test("pcmToWavBuffer writes valid 44-byte RIFF/WAVE header", () => {
   const pcm = Buffer.from([1, 2, 3, 4, 5, 6]);
