@@ -35,7 +35,13 @@ if (!token) {
 
 const child = spawn(
   "docker",
-  ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"],
+  [
+    "run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN",
+    "ghcr.io/github/github-mcp-server",
+    // Без этого флага issue_write/create_pull_request только показывают интерактивную форму
+    // и ждут Submit; клиент без поддержки форм их не отображает, и ничего не создаётся.
+    "stdio", "--features", "mcp_apps_disable_form_deferral",
+  ],
   { stdio: "inherit", env: { ...process.env, GITHUB_PERSONAL_ACCESS_TOKEN: token } },
 );
 child.on("error", (err) => {
