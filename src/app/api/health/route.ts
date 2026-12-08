@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getUploadsStorage } from "@/lib/storage";
 
+// Эндпоинт публичный: наружу отдаём только общий статус, подробности пишем в лог.
 export async function GET() {
   const postgresOk = await prisma
     .$queryRaw`SELECT 1 AS ok`
@@ -16,15 +17,14 @@ export async function GET() {
         .catch(() => false)
     : false;
 
-  const status = postgresOk && storageOk ? 200 : 503;
-
-  return NextResponse.json(
-    {
-      ok: postgresOk && storageOk,
+  const ok = postgresOk && storageOk;
+  if (!ok) {
+    console.error("Health check failed:", {
       postgres: postgresOk ? "connected" : "error",
       objectStorage: storageOk ? "connected" : "error",
       branch: process.env.NEON_BRANCH ?? null,
-    },
-    { status }
-  );
+    });
+  }
+
+  return NextResponse.json({ ok }, { status: ok ? 200 : 503 });
 }
