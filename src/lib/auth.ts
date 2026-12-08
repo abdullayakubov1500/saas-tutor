@@ -1,12 +1,12 @@
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { prisma } from "@/lib/prisma";
+import { resolveJwtSecret } from "@/lib/jwt-secret";
 
 const COOKIE_NAME = "slovo_session";
 
 function getJwtSecret() {
-  const secret = process.env.AUTH_SECRET || "dev-secret-change-in-production-32-chars-min";
-  return new TextEncoder().encode(secret);
+  return new TextEncoder().encode(resolveJwtSecret());
 }
 
 export interface SessionPayload {
