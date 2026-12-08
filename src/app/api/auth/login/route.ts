@@ -9,6 +9,10 @@ const loginSchema = z.object({
   password: z.string().min(1, "Введите пароль"),
 });
 
+// Фиктивный хеш (cost 10, как при регистрации): сравниваем с ним, когда пользователя нет,
+// чтобы время ответа не выдавало, зарегистрирован ли email.
+const DUMMY_PASSWORD_HASH = "$2b$10$EBL6oT2AOrg85Y.a0RGd8uaJEFW3930gylrN0U6rvQ0Qw0ki0bnhK";
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -23,12 +27,11 @@ export async function POST(request: Request) {
     const user = await prisma.user.findUnique({
       where: { email: parsed.data.email.toLowerCase() },
     });
-    if (!user) {
-      return NextResponse.json({ error: "Неверный email или пароль" }, { status: 401 });
-    }
-
-    const valid = await bcrypt.compare(parsed.data.password, user.passwordHash);
-    if (!valid) {
+    const valid = await bcrypt.compare(
+      parsed.data.password,
+      user?.passwordHash ?? DUMMY_PASSWORD_HASH
+    );
+    if (!user || !valid) {
       return NextResponse.json({ error: "Неверный email или пароль" }, { status: 401 });
     }
 
