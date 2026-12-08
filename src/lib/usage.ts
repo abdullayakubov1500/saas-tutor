@@ -88,6 +88,88 @@ export async function getUserUsageStatus(
   };
 }
 
+function clampIncrement(seconds: number): number {
+  return Math.max(0, Math.min(120, Math.round(seconds)));
+}
+
+/** Гарантирует наличие строки учёта за сутки (безопасно при параллельных вызовах). */
+async function ensureUsageRow(userId: string, dateKey: string) {
+  // INSERT ... ON CONFLICT DO NOTHING: без ошибок, если параллельный запрос создал строку первым.
+  await prisma.dailyUsage.createMany({
+    data: [{ userId, dateKey, secondsUsed: 0 }],
+    skipDuplicates: true,
+  });
+}
+
+/**
+ * Атомарно добавляет секунды, пока лимит не исчерпан. Проверка «лимит не достигнут»
+ * и прибавление выполняются одним UPDATE, поэтому параллельные запросы не могут
+ * пройти проверку одновременно. Последний неполный интервал разрешён, итог не выше лимита.
+ * Возвращает true, если секунды списаны.
+ */
+async function addUsageAtomic(userId: string, dateKey: string, seconds: number) {
+  await ensureUsageRow(userId, dateKey);
+
+  const { count } = await prisma.dailyUsage.updateMany({
+    where: { userId, dateKey, secondsUsed: { lt: FREE_DAILY_LIMIT_SECONDS } },
+    data: { secondsUsed: { increment: seconds } },
+  });
+
+  if (count > 0) {
+    await prisma.dailyUsage.updateMany({
+      where: { userId, dateKey, secondsUsed: { gt: FREE_DAILY_LIMIT_SECONDS } },
+      data: { secondsUsed: FREE_DAILY_LIMIT_SECONDS },
+    });
+  }
+
+  return count > 0;
+}
+
+/**
+ * Резервирует секунды практики ДО дорогой операции (вызова Gemini).
+ * Если лимит исчерпан, reserved = false и ничего не списывается.
+ * Для возврата при ошибке используйте releaseUsage с тем же dateKey.
+ */
+export async function reserveUsage(
+  userId: string,
+  plan: string,
+  seconds: number,
+  tzOffsetMinutes = 0
+) {
+  const dateKey = getDateKeyForNow(new Date(), tzOffsetMinutes);
+
+  if (plan === "PRO") {
+    return {
+      reserved: true,
+      dateKey,
+      status: await getUserUsageStatus(userId, plan, tzOffsetMinutes),
+    };
+  }
+
+  const reserved = await addUsageAtomic(userId, dateKey, clampIncrement(seconds));
+  return {
+    reserved,
+    dateKey,
+    status: await getUserUsageStatus(userId, plan, tzOffsetMinutes),
+  };
+}
+
+/** Возвращает ранее зарезервированные секунды (например, если запрос к Gemini упал). */
+export async function releaseUsage(
+  userId: string,
+  plan: string,
+  seconds: number,
+  dateKey: string
+) {
+  if (plan === "PRO") return;
+  const n = clampIncrement(seconds);
+  if (n === 0) return;
+  await prisma.dailyUsage.updateMany({
+    where: { userId, dateKey, secondsUsed: { gte: n } },
+    data: { secondsUsed: { decrement: n } },
+  });
+}
+
 export async function incrementUserUsage(
   userId: string,
   plan: string,
@@ -98,23 +180,8 @@ export async function incrementUserUsage(
     return getUserUsageStatus(userId, plan, tzOffsetMinutes);
   }
 
-  const safeIncrement = Math.max(0, Math.min(120, Math.round(addSeconds)));
   const dateKey = getDateKeyForNow(new Date(), tzOffsetMinutes);
-
-  const existing = await prisma.dailyUsage.findUnique({
-    where: { userId_dateKey: { userId, dateKey } },
-  });
-
-  const nextSeconds = Math.min(
-    FREE_DAILY_LIMIT_SECONDS,
-    (existing?.secondsUsed ?? 0) + safeIncrement
-  );
-
-  await prisma.dailyUsage.upsert({
-    where: { userId_dateKey: { userId, dateKey } },
-    update: { secondsUsed: nextSeconds },
-    create: { userId, dateKey, secondsUsed: nextSeconds },
-  });
+  await addUsageAtomic(userId, dateKey, clampIncrement(addSeconds));
 
   return getUserUsageStatus(userId, plan, tzOffsetMinutes);
 }

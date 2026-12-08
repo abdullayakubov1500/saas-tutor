@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { generateTutorReply, getGeminiHttpError } from "@/lib/gemini";
-import { getUserUsageStatus, incrementUserUsage } from "@/lib/usage";
+import { getUserUsageStatus, releaseUsage, reserveUsage } from "@/lib/usage";
+
+// Фиксированная стоимость одного обращения к репетитору (секунды практики).
+const CHAT_USAGE_SECONDS = 15;
 
 const chatSchema = z.object({
   mode: z.enum(["chat", "grammar", "quiz", "listening"]),
@@ -28,31 +31,43 @@ export async function POST(request: Request) {
     }
 
     const tzOffset = parsed.data.tzOffset ?? 0;
-    const usage = await getUserUsageStatus(user.id, user.plan, tzOffset);
-    if (usage.isLimitReached) {
+
+    // Резервируем время атомарно ДО вызова Gemini: параллельные запросы
+    // не смогут одновременно пройти проверку лимита.
+    const reservation = await reserveUsage(user.id, user.plan, CHAT_USAGE_SECONDS, tzOffset);
+    if (!reservation.reserved) {
       return NextResponse.json(
         {
           error:
             "Дневной лимит 10 минут на тарифе Free исчерпан. Он обновится в полночь, или перейдите на Pro для безлимита.",
-          usage,
+          usage: reservation.status,
         },
         { status: 403 }
       );
     }
 
-    const reply = await generateTutorReply({
-      level: user.level,
-      mode: parsed.data.mode,
-      prompt: parsed.data.prompt,
-      lessonTitle: parsed.data.lessonTitle,
-    });
+    let reply;
+    try {
+      reply = await generateTutorReply({
+        level: user.level,
+        mode: parsed.data.mode,
+        prompt: parsed.data.prompt,
+        lessonTitle: parsed.data.lessonTitle,
+      });
+    } catch (err) {
+      // Запрос не удался: возвращаем зарезервированные секунды.
+      await releaseUsage(user.id, user.plan, CHAT_USAGE_SECONDS, reservation.dateKey).catch(
+        (releaseErr) => console.error("Usage release error:", releaseErr)
+      );
+      throw err;
+    }
 
-    const updatedUsage = await incrementUserUsage(user.id, user.plan, 15, tzOffset);
+    const usage = await getUserUsageStatus(user.id, user.plan, tzOffset);
 
     return NextResponse.json({
       reply: reply.text,
       isDemo: reply.isDemo,
-      usage: updatedUsage,
+      usage,
     });
   } catch (err) {
     console.error("Tutor chat error:", err);
